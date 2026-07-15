@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Araba Gövde Tipi Sınıflandırma</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f0f2f5; margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 900px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 8px 16px rgba(0,0,0,0.1); }
+        h1 { text-align: center; color: #2c3e50; border-bottom: 2px solid #eee; padding-bottom: 15px; }
+        
+        /* Kontrol Paneli */
+        .controls { display: flex; justify-content: center; gap: 15px; margin: 25px 0; align-items: center; }
+        input[type="file"] { padding: 8px; border: 1px solid #ccc; border-radius: 5px; }
+        button { background-color: #3498db; color: white; border: none; padding: 10px 25px; font-size: 16px; border-radius: 6px; cursor: pointer; transition: 0.3s; font-weight: bold; }
+        button:hover { background-color: #2980b9; }
+        
+        /* Yan Yana Düzen */
+        .result-layout { display: flex; flex-wrap: wrap; gap: 30px; margin-top: 20px; }
+        .left-panel, .right-panel { flex: 1; min-width: 300px; display: flex; flex-direction: column; align-items: center; background: #fafafa; padding: 20px; border-radius: 8px; border: 1px solid #eaeaea; }
+        
+        .preview-img { max-width: 100%; max-height: 300px; border-radius: 8px; object-fit: contain; box-shadow: 0 4px 8px rgba(0,0,0,0.1); display: none; }
+        
+        /* Tahmin Metni */
+        .prediction-title { font-size: 1.2em; color: #7f8c8d; margin-bottom: 5px; }
+        #predictionText { font-size: 2.5em; font-weight: 900; color: #27ae60; margin: 0 0 20px 0; text-transform: uppercase; letter-spacing: 2px; }
+        
+        .chart-container { width: 100%; position: relative; }
+
+        /* Metrik Paneli Stilleri */
+        .metrics-btn { background-color: #2c3e50; margin-top: 20px; width: 100%; }
+        .metrics-btn:hover { background-color: #1a252f; }
+        .metrics-panel { display: none; text-align: center; margin-top: 20px; padding: 20px; background-color: #f8f9fa; border-radius: 10px; border: 1px solid #eaeaea; }
+        .metrics-grid { display: flex; justify-content: center; gap: 20px; flex-wrap: wrap; }
+        .metric-item { width: 45%; min-width: 250px; }
+        .metric-img { width: 100%; border: 1px solid #ccc; border-radius: 5px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🚘 Araba Gövde Tipi Sınıflandırıcı</h1>
+
+    <div class="controls">
+        <input type="file" id="imageInput" accept="image/png, image/jpeg, image/jpg" onchange="previewImage()">
+        <button onclick="predict()">Tahmin Yap / Sınıflandır</button>
+    </div>
+
+    <div class="result-layout">
+        <div class="left-panel">
+            <h3 class="prediction-title">Yüklenen Görsel</h3>
+            <img id="imagePreview" class="preview-img" alt="Önizleme">
+            <p id="placeholderText" style="color: #999;">Henüz bir görsel seçilmedi.</p>
+        </div>
+
+        <div class="right-panel">
+            <div class="prediction-title">Tahmin Edilen Sınıf</div>
+            <div id="predictionText">-</div>
+            
+            <div class="chart-container">
+                <canvas id="probChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <button class="metrics-btn" onclick="metrikleriAcKapat()">📊 Model Başarı Grafikleri ve Analizleri Göster</button>
+
+    <div id="metrik-paneli" class="metrics-panel">
+        <h3 style="color: #2c3e50; margin-bottom: 20px;">Eğitim ve Doğrulama Sonuçları (EfficientNet-B2)</h3>
+        
+        <div class="metrics-grid">
+            <div class="metric-item">
+                <h4 style="color: #7f8c8d;">Doğruluk (Accuracy) Grafiği</h4>
+                <img src="/models/accuracy_graph.png" alt="Accuracy Grafiği" class="metric-img">>
+            </div>
+            <div class="metric-item">
+                <h4 style="color: #7f8c8d;">Kayıp (Loss) Grafiği</h4>
+                <img src="/models/loss_graph.png" alt="Loss Grafiği" class="metric-img">
+            </div>
+        </div>
+
+        <div style="margin-top: 30px;">
+            <h4 style="color: #7f8c8d;">Karmaşıklık Matrisi (Confusion Matrix)</h4>
+            <img src="/models/confusion_matrix.png" alt="Confusion Matrix" class="metric-img" style="width: 80%; max-width: 600px;">
+        </div>
+    </div>
+</div>
+
+<script>
+    let myChart = null; 
+
+    function previewImage() {
+        const fileInput = document.getElementById('imageInput');
+        const preview = document.getElementById('imagePreview');
+        const placeholder = document.getElementById('placeholderText');
+
+        if (fileInput.files && fileInput.files[0]) {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                preview.src = e.target.result;
+                preview.style.display = 'block';
+                placeholder.style.display = 'none';
+            }
+            reader.readAsDataURL(fileInput.files[0]);
+        }
+    }
+
+    async function predict() {
+        const fileInput = document.getElementById('imageInput');
+        if (!fileInput.files[0]) {
+            alert('Lütfen önce bir resim seçin!');
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('file', fileInput.files[0]);
+
+        document.getElementById('predictionText').innerText = "Yükleniyor...";
+
+        try {
+            const response = await fetch('/predict', {
+                method: 'POST',
+                body: formData
+            });
+            const data = await response.json();
+
+            if (data.error) {
+                alert("Hata: " + data.error);
+                document.getElementById('predictionText').innerText = "Hata!";
+                return;
+            }
+
+            document.getElementById('predictionText').innerText = data.prediction;
+
+            if (myChart) { myChart.destroy(); }
+            
+            const ctx = document.getElementById('probChart').getContext('2d');
+            const percentages = data.probabilities.map(p => (p * 100).toFixed(1));
+
+            myChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: data.classes,
+                    datasets: [{
+                        label: 'Olasılık (%)',
+                        data: percentages,
+                        backgroundColor: 'rgba(52, 152, 219, 0.7)',
+                        borderColor: 'rgba(41, 128, 185, 1)',
+                        borderWidth: 1,
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    scales: {
+                        y: { beginAtZero: true, max: 100 }
+                    }
+                }
+            });
+
+        } catch (error) {
+            console.error("Hata:", error);
+            alert("Sunucuya bağlanılamadı.");
+            document.getElementById('predictionText').innerText = "-";
+        }
+    }
+
+    // Metrik Panelini Açıp Kapatan Fonksiyon
+    function metrikleriAcKapat() {
+        const panel = document.getElementById("metrik-paneli");
+        if (panel.style.display === "none" || panel.style.display === "") {
+            panel.style.display = "block";
+        } else {
+            panel.style.display = "none";
+        }
+    }
+</script>
+
+</body>
+</html>

@@ -1,0 +1,9 @@
+torch
+torchvision       # veya PyTorch, hangisinde rahat ediyorsan
+scikit-learn
+matplotlib
+seaborn
+numpy
+pandas
+opencv-python       # Görüntü işleme adımları için
+flask               # Web arayüzü için aşina olduğun, pratik bir yapı
